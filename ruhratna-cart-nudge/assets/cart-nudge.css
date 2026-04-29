@@ -49,12 +49,21 @@
 }
 
 .rn-nudge-message {
-	font-size: 12px;
+	font-size: 13px;
 	line-height: 1.4;
 	color: #7A4F00;
+	font-weight: 600;
 }
 
 .rn-nudge--unlocked .rn-nudge-message {
 	color: #1A4731;
-	font-weight: 600;
+	font-weight: 700;
+}
+
+.rn-nudge-submessage {
+	font-size: 12px;
+	line-height: 1.4;
+	color: #888;
+	font-weight: 400;
+	margin-top: 2px;
 }

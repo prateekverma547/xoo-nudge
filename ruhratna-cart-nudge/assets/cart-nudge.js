@@ -49,6 +49,7 @@
 				saving: potentialSaving,
 				unlocked: false,
 				message: 'You\'re ' + formatINR(diff) + ' away from ' + first.percent + '% off your entire order! 🎉',
+				subMessage: null,
 				progress: {
 					pct: Math.min((cartTotal / first.min) * 100, 100),
 					label: formatINR(cartTotal) + '/' + formatINR(first.min)
@@ -65,7 +66,8 @@
 			return {
 				saving: potentialNextSaving,
 				unlocked: true,
-				message: '🎉 ' + current.percent + '% off will be applied at checkout! Add ' + formatINR(diffNext) + ' more to upgrade to ' + next.percent + '% off',
+				message: '🎉 ' + current.percent + '% off will be applied at checkout!',
+				subMessage: 'Add ' + formatINR(diffNext) + ' more to upgrade to ' + next.percent + '% off',
 				progress: {
 					pct: Math.min(((cartTotal - current.min) / (next.min - current.min)) * 100, 100),
 					label: formatINR(cartTotal) + '/' + formatINR(next.min)
@@ -80,6 +82,7 @@
 			unlocked: true,
 			maxed: true,
 			message: '🎉 Best deal — ' + current.percent + '% off will be applied at checkout',
+			subMessage: null,
 			progress: {
 				pct: 100,
 				label: formatINR(cartTotal)
@@ -122,6 +125,7 @@
 				saving: saving,
 				unlocked: true,
 				message: '🎉 Any ' + qty + ' pieces @ ' + formatINR(price) + ' will be applied at checkout',
+				subMessage: null,
 				progress: bundleProgress
 			};
 		}
@@ -131,6 +135,7 @@
 			saving: saving,
 			unlocked: false,
 			message: 'Almost there! Add ' + need + ' more piece' + (need === 1 ? '' : 's') + ' to unlock any ' + qty + ' @ ' + formatINR(price) + ' 🛍️',
+			subMessage: null,
 			progress: bundleProgress
 		};
 	}
@@ -211,6 +216,13 @@
 		msg.className = 'rn-nudge-message';
 		msg.textContent = nudge.message;
 		el.appendChild(msg);
+
+		if (nudge.subMessage) {
+			var sub = document.createElement('div');
+			sub.className = 'rn-nudge-submessage';
+			sub.textContent = nudge.subMessage;
+			el.appendChild(sub);
+		}
 
 		anchor.insertAdjacentElement('beforebegin', el);
 
