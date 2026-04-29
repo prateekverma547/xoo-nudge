@@ -2,7 +2,7 @@
 	'use strict';
 
 	var NUDGE_ID = 'rn-cart-nudge';
-	var BTN_CTN_SELECTOR = '.xoo-wsc-ft-buttons-cont';
+	var ANCHOR_SELECTOR = '.xoo-wsc-products';
 
 	function getOffers() {
 		return window.RuhratnaOffers || null;
@@ -48,7 +48,11 @@
 			return {
 				saving: potentialSaving,
 				unlocked: false,
-				message: 'You\'re ' + formatINR(diff) + ' away from ' + first.percent + '% off your entire order! 🎉'
+				message: 'You\'re ' + formatINR(diff) + ' away from ' + first.percent + '% off your entire order! 🎉',
+				progress: {
+					pct: Math.min((cartTotal / first.min) * 100, 100),
+					label: formatINR(cartTotal) + '/' + formatINR(first.min)
+				}
 			};
 		}
 
@@ -61,7 +65,11 @@
 			return {
 				saving: potentialNextSaving,
 				unlocked: true,
-				message: '🎉 ' + current.percent + '% off unlocked! Add ' + formatINR(diffNext) + ' more to get ' + next.percent + '% off your entire order'
+				message: '🎉 ' + current.percent + '% off will be applied at checkout! Add ' + formatINR(diffNext) + ' more to upgrade to ' + next.percent + '% off',
+				progress: {
+					pct: Math.min(((cartTotal - current.min) / (next.min - current.min)) * 100, 100),
+					label: formatINR(cartTotal) + '/' + formatINR(next.min)
+				}
 			};
 		}
 
@@ -71,7 +79,11 @@
 			saving: maxSaving,
 			unlocked: true,
 			maxed: true,
-			message: '🎉 Best deal unlocked — ' + current.percent + '% off applies to your entire order at checkout'
+			message: '🎉 Best deal — ' + current.percent + '% off will be applied at checkout',
+			progress: {
+				pct: 100,
+				label: formatINR(cartTotal)
+			}
 		};
 	}
 
@@ -100,11 +112,17 @@
 		var saving = Math.max(0, projectedNormal - price);
 		var label = bundle.label || 'bundle';
 
+		var bundleProgress = {
+			pct: Math.min((have / qty) * 100, 100),
+			label: have + '/' + qty
+		};
+
 		if (have >= qty) {
 			return {
 				saving: saving,
 				unlocked: true,
-				message: '🎉 Deal unlocked! Any ' + qty + ' pieces @ ' + formatINR(price) + ' will be applied at checkout'
+				message: '🎉 Any ' + qty + ' pieces @ ' + formatINR(price) + ' will be applied at checkout',
+				progress: bundleProgress
 			};
 		}
 
@@ -112,7 +130,8 @@
 		return {
 			saving: saving,
 			unlocked: false,
-			message: 'Almost there! Add ' + need + ' more piece' + (need === 1 ? '' : 's') + ' to unlock any ' + qty + ' @ ' + formatINR(price) + ' 🛍️'
+			message: 'Almost there! Add ' + need + ' more piece' + (need === 1 ? '' : 's') + ' to unlock any ' + qty + ' @ ' + formatINR(price) + ' 🛍️',
+			progress: bundleProgress
 		};
 	}
 
@@ -158,21 +177,40 @@
 			return;
 		}
 
-		var anchor = document.querySelector(BTN_CTN_SELECTOR);
+		var anchor = document.querySelector(ANCHOR_SELECTOR);
 		if (!anchor) {
 			return;
 		}
+
+		var progress = nudge.progress || { pct: 0, label: '' };
+		var pct = Math.max(0, Math.min(100, Number(progress.pct) || 0));
 
 		var el = document.createElement('div');
 		el.id = NUDGE_ID;
 		el.className = 'rn-nudge ' + (nudge.unlocked ? 'rn-nudge--unlocked' : 'rn-nudge--progress');
 
-		var inner = document.createElement('span');
-		if (nudge.unlocked) {
-			inner.className = 'rn-unlocked-badge';
-		}
-		inner.textContent = nudge.message;
-		el.appendChild(inner);
+		var row = document.createElement('div');
+		row.className = 'rn-progress-row';
+
+		var barWrap = document.createElement('div');
+		barWrap.className = 'rn-progress-bar-wrap';
+		var barFill = document.createElement('div');
+		barFill.className = 'rn-progress-bar-fill';
+		barFill.style.width = pct + '%';
+		barWrap.appendChild(barFill);
+		row.appendChild(barWrap);
+
+		var label = document.createElement('span');
+		label.className = 'rn-progress-label';
+		label.textContent = progress.label || '';
+		row.appendChild(label);
+
+		el.appendChild(row);
+
+		var msg = document.createElement('div');
+		msg.className = 'rn-nudge-message';
+		msg.textContent = nudge.message;
+		el.appendChild(msg);
 
 		anchor.insertAdjacentElement('beforebegin', el);
 
@@ -235,7 +273,7 @@
 		$(document.body).on('xoo_wsc_cart_updated', function () {
 			refreshFromServer();
 		});
-		if (document.querySelector('.xoo-wsc-ft-buttons-cont')) {
+		if (document.querySelector(ANCHOR_SELECTOR)) {
 			renderFromCurrentOffers();
 		}
 	}

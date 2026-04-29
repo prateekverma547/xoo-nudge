@@ -3,7 +3,7 @@
  * Plugin Name: Ruhratna Cart Nudge
  * Plugin URI:  https://ruhratna.com/
  * Description: Shows a single best-offer nudge above the checkout button inside the XOO side cart. Works with Shiprocket-applied discounts (never modifies cart totals).
- * Version:     1.0.0
+ * Version:     1.1.0
  * Author:      Ruhratna
  * License:     GPL-2.0-or-later
  * Text Domain: ruhratna-cart-nudge
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Ruhratna_Cart_Nudge {
 
-	const VERSION = '1.0.0';
+	const VERSION = '1.1.0';
 
 	/**
 	 * Slab discounts — cart subtotal threshold => percent off.
@@ -137,13 +137,10 @@ final class Ruhratna_Cart_Nudge {
 
 		echo '<script id="ruhratna-cart-nudge-data">window.RuhratnaOffers = ' . wp_json_encode( $payload ) . ';</script>' . "\n";
 
-		wp_register_style(
-			'ruhratna-cart-nudge',
-			$plugin_url . 'assets/cart-nudge.css',
-			array(),
-			self::VERSION
-		);
-		wp_enqueue_style( 'ruhratna-cart-nudge' );
+		$css_file = plugin_dir_path( __FILE__ ) . 'assets/cart-nudge.css';
+		if ( file_exists( $css_file ) ) {
+			echo '<style id="ruhratna-cart-nudge-css">' . file_get_contents( $css_file ) . '</style>';
+		}
 
 		// Read the JS file and output inline - bypasses FlyingPress completely
 		$js_file = plugin_dir_path( __FILE__ ) . 'assets/cart-nudge.js';

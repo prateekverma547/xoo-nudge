@@ -1,13 +1,12 @@
 .rn-nudge {
-	margin: 0 0 12px 0;
-	padding: 10px 14px;
-	border-radius: 8px;
-	font-size: 13px;
-	line-height: 1.4;
-	opacity: 0;
-	transform: translateY(6px);
-	transition: opacity 220ms ease, transform 220ms ease;
+	margin: 0;
+	padding: 12px 16px 10px;
 	box-sizing: border-box;
+	border-bottom: 1px solid #eee;
+	background: #fff;
+	opacity: 0;
+	transform: translateY(-4px);
+	transition: opacity 220ms ease, transform 220ms ease;
 }
 
 .rn-nudge--visible {
@@ -15,18 +14,47 @@
 	transform: translateY(0);
 }
 
-.rn-nudge--progress {
-	background: #FFF8EC;
-	border: 1px solid #F0C060;
+.rn-progress-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.rn-progress-bar-wrap {
+	flex: 1;
+	height: 5px;
+	background: #F0F0F0;
+	border-radius: 999px;
+	overflow: hidden;
+}
+
+.rn-progress-bar-fill {
+	height: 100%;
+	border-radius: 999px;
+	transition: width 400ms ease;
+	background: #F0C060;
+}
+
+.rn-nudge--unlocked .rn-progress-bar-fill {
+	background: #68D391;
+}
+
+.rn-progress-label {
+	font-size: 11px;
+	color: #999;
+	font-weight: 500;
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.rn-nudge-message {
+	font-size: 12px;
+	line-height: 1.4;
 	color: #7A4F00;
 }
 
-.rn-nudge--unlocked {
-	background: #F0FFF4;
-	border: 1px solid #68D391;
+.rn-nudge--unlocked .rn-nudge-message {
 	color: #1A4731;
-}
-
-.rn-unlocked-badge {
 	font-weight: 600;
 }
