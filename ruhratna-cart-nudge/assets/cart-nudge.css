@@ -1,0 +1,32 @@
+.rn-nudge {
+	margin: 0 0 12px 0;
+	padding: 10px 14px;
+	border-radius: 8px;
+	font-size: 13px;
+	line-height: 1.4;
+	opacity: 0;
+	transform: translateY(6px);
+	transition: opacity 220ms ease, transform 220ms ease;
+	box-sizing: border-box;
+}
+
+.rn-nudge--visible {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+.rn-nudge--progress {
+	background: #FFF8EC;
+	border: 1px solid #F0C060;
+	color: #7A4F00;
+}
+
+.rn-nudge--unlocked {
+	background: #F0FFF4;
+	border: 1px solid #68D391;
+	color: #1A4731;
+}
+
+.rn-unlocked-badge {
+	font-weight: 600;
+}

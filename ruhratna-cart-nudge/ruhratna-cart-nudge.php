@@ -1,0 +1,174 @@
+<?php
+/**
+ * Plugin Name: Ruhratna Cart Nudge
+ * Plugin URI:  https://ruhratna.com/
+ * Description: Shows a single best-offer nudge above the checkout button inside the XOO side cart. Works with Shiprocket-applied discounts (never modifies cart totals).
+ * Version:     1.0.0
+ * Author:      Ruhratna
+ * License:     GPL-2.0-or-later
+ * Text Domain: ruhratna-cart-nudge
+ * Requires at least: 5.8
+ * Requires PHP: 7.2
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+final class Ruhratna_Cart_Nudge {
+
+	const VERSION = '1.0.0';
+
+	/**
+	 * Slab discounts — cart subtotal threshold => percent off.
+	 * Edit this array to change slab thresholds/percents.
+	 */
+	private static function get_slabs() {
+		return array(
+			array( 'min' => 2000, 'percent' => 10 ),
+			array( 'min' => 3000, 'percent' => 15 ),
+			array( 'min' => 5000, 'percent' => 20 ),
+		);
+	}
+
+	/**
+	 * Bundle offers — category slug based.
+	 * Edit this array to change bundle rules.
+	 */
+	private static function get_bundles() {
+		return array(
+			array(
+				'category'     => 'hotpicks',
+				'label'        => 'Hot Pick',
+				'qty'          => 5,
+				'price'        => 1999,
+			),
+		);
+	}
+
+	public static function init() {
+		add_action( 'wp_footer', array( __CLASS__, 'render_footer' ), 99 );
+		add_action( 'wp_ajax_ruhratna_get_cart_counts', array( __CLASS__, 'ajax_get_cart_counts' ) );
+		add_action( 'wp_ajax_nopriv_ruhratna_get_cart_counts', array( __CLASS__, 'ajax_get_cart_counts' ) );
+	}
+
+	/**
+	 * Build a snapshot of cart state needed by the JS.
+	 *
+	 * @return array{cartTotal:float, categoryCounts:array<string,int>}
+	 */
+	private static function get_cart_snapshot() {
+		$snapshot = array(
+			'cartTotal'         => 0.0,
+			'categoryCounts'    => array(),
+			'categorySubtotals' => array(),
+		);
+
+		if ( ! function_exists( 'WC' ) || ! WC() || ! WC()->cart ) {
+			return $snapshot;
+		}
+
+		$cart = WC()->cart;
+
+		$snapshot['cartTotal'] = (float) $cart->get_subtotal() + (float) $cart->get_subtotal_tax();
+
+		$counts    = array();
+		$subtotals = array();
+		foreach ( $cart->get_cart() as $cart_item ) {
+			$product_id = ! empty( $cart_item['product_id'] ) ? (int) $cart_item['product_id'] : 0;
+			$qty        = ! empty( $cart_item['quantity'] ) ? (int) $cart_item['quantity'] : 0;
+			if ( ! $product_id || ! $qty ) {
+				continue;
+			}
+
+			$line_total = isset( $cart_item['line_total'] ) ? (float) $cart_item['line_total'] : 0.0;
+
+			$terms = get_the_terms( $product_id, 'product_cat' );
+			if ( empty( $terms ) || is_wp_error( $terms ) ) {
+				continue;
+			}
+
+			foreach ( $terms as $term ) {
+				if ( empty( $term->slug ) ) {
+					continue;
+				}
+				if ( ! isset( $counts[ $term->slug ] ) ) {
+					$counts[ $term->slug ] = 0;
+				}
+				$counts[ $term->slug ] += $qty;
+
+				if ( ! isset( $subtotals[ $term->slug ] ) ) {
+					$subtotals[ $term->slug ] = 0.0;
+				}
+				$subtotals[ $term->slug ] += $line_total;
+			}
+		}
+
+		$snapshot['categoryCounts']    = $counts;
+		$snapshot['categorySubtotals'] = $subtotals;
+
+		return $snapshot;
+	}
+
+	public static function render_footer() {
+		if ( is_admin() ) {
+			return;
+		}
+		if ( ! function_exists( 'WC' ) ) {
+			return;
+		}
+
+		$snapshot = self::get_cart_snapshot();
+
+		$currency = function_exists( 'get_woocommerce_currency_symbol' ) ? get_woocommerce_currency_symbol() : '₹';
+
+		$payload = array(
+			'cartTotal'         => $snapshot['cartTotal'],
+			'categoryCounts'    => (object) $snapshot['categoryCounts'],
+			'categorySubtotals' => (object) $snapshot['categorySubtotals'],
+			'slabs'             => self::get_slabs(),
+			'bundles'           => self::get_bundles(),
+			'currency'          => '₹',
+			'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
+			'nonce'             => wp_create_nonce( 'ruhratna_cart_nudge' ),
+		);
+
+		$plugin_url = plugin_dir_url( __FILE__ );
+
+		echo '<script id="ruhratna-cart-nudge-data">window.RuhratnaOffers = ' . wp_json_encode( $payload ) . ';</script>' . "\n";
+
+		wp_register_style(
+			'ruhratna-cart-nudge',
+			$plugin_url . 'assets/cart-nudge.css',
+			array(),
+			self::VERSION
+		);
+		wp_enqueue_style( 'ruhratna-cart-nudge' );
+
+		// Read the JS file and output inline - bypasses FlyingPress completely
+		$js_file = plugin_dir_path( __FILE__ ) . 'assets/cart-nudge.js';
+		if ( file_exists( $js_file ) ) {
+			echo '<script id="ruhratna-cart-nudge">' . file_get_contents( $js_file ) . '</script>';
+		}
+	}
+
+	public static function ajax_get_cart_counts() {
+		check_ajax_referer( 'ruhratna_cart_nudge', 'nonce', false );
+
+		if ( function_exists( 'WC' ) && WC() && WC()->cart ) {
+			WC()->cart->get_cart();
+		}
+
+		$snapshot = self::get_cart_snapshot();
+
+		wp_send_json(
+			array(
+				'counts'             => (object) $snapshot['categoryCounts'],
+				'categorySubtotals' => (object) $snapshot['categorySubtotals'],
+				'cartTotal'          => $snapshot['cartTotal'],
+			)
+		);
+	}
+}
+
+Ruhratna_Cart_Nudge::init();
