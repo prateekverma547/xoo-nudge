@@ -3,7 +3,7 @@
  * Plugin Name: Ruhratna Cart Nudge
  * Plugin URI:  https://ruhratna.com/
  * Description: Shows a single best-offer nudge above the checkout button inside the XOO side cart. Works with Shiprocket-applied discounts (never modifies cart totals).
- * Version:     1.2.0
+ * Version:     1.3.0
  * Author:      Ruhratna
  * License:     GPL-2.0-or-later
  * Text Domain: ruhratna-cart-nudge
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Ruhratna_Cart_Nudge {
 
-	const VERSION = '1.2.0';
+	const VERSION = '1.3.0';
 
 	/**
 	 * Slab discounts — cart subtotal threshold => percent off.
@@ -59,9 +59,10 @@ final class Ruhratna_Cart_Nudge {
 	 */
 	private static function get_cart_snapshot() {
 		$snapshot = array(
-			'cartTotal'         => 0.0,
-			'categoryCounts'    => array(),
-			'categorySubtotals' => array(),
+			'cartTotal'           => 0.0,
+			'categoryCounts'      => array(),
+			'categorySubtotals'   => array(),
+			'bundleCategorySlugs' => array(),
 		);
 
 		if ( ! function_exists( 'WC' ) || ! WC() || ! WC()->cart ) {
@@ -107,6 +108,14 @@ final class Ruhratna_Cart_Nudge {
 		$snapshot['categoryCounts']    = $counts;
 		$snapshot['categorySubtotals'] = $subtotals;
 
+		$bundle_slugs = array();
+		foreach ( self::get_bundles() as $bundle ) {
+			if ( ! empty( $bundle['category'] ) ) {
+				$bundle_slugs[] = $bundle['category'];
+			}
+		}
+		$snapshot['bundleCategorySlugs'] = $bundle_slugs;
+
 		return $snapshot;
 	}
 
@@ -123,14 +132,15 @@ final class Ruhratna_Cart_Nudge {
 		$currency = function_exists( 'get_woocommerce_currency_symbol' ) ? get_woocommerce_currency_symbol() : '₹';
 
 		$payload = array(
-			'cartTotal'         => $snapshot['cartTotal'],
-			'categoryCounts'    => (object) $snapshot['categoryCounts'],
-			'categorySubtotals' => (object) $snapshot['categorySubtotals'],
-			'slabs'             => self::get_slabs(),
-			'bundles'           => self::get_bundles(),
-			'currency'          => '₹',
-			'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
-			'nonce'             => wp_create_nonce( 'ruhratna_cart_nudge' ),
+			'cartTotal'           => $snapshot['cartTotal'],
+			'categoryCounts'      => (object) $snapshot['categoryCounts'],
+			'categorySubtotals'   => (object) $snapshot['categorySubtotals'],
+			'bundleCategorySlugs' => $snapshot['bundleCategorySlugs'],
+			'slabs'               => self::get_slabs(),
+			'bundles'             => self::get_bundles(),
+			'currency'            => '₹',
+			'ajaxUrl'             => admin_url( 'admin-ajax.php' ),
+			'nonce'               => wp_create_nonce( 'ruhratna_cart_nudge' ),
 		);
 
 		$plugin_url = plugin_dir_url( __FILE__ );
@@ -160,9 +170,10 @@ final class Ruhratna_Cart_Nudge {
 
 		wp_send_json(
 			array(
-				'counts'             => (object) $snapshot['categoryCounts'],
-				'categorySubtotals' => (object) $snapshot['categorySubtotals'],
-				'cartTotal'          => $snapshot['cartTotal'],
+				'counts'              => (object) $snapshot['categoryCounts'],
+				'categorySubtotals'   => (object) $snapshot['categorySubtotals'],
+				'bundleCategorySlugs' => $snapshot['bundleCategorySlugs'],
+				'cartTotal'           => $snapshot['cartTotal'],
 			)
 		);
 	}

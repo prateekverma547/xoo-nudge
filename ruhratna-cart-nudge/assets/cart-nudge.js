@@ -113,7 +113,6 @@
 		var avgItemPrice = have > 0 ? (currentSubtotal / have) : 0;
 		var projectedNormal = avgItemPrice * qty;
 		var saving = Math.max(0, projectedNormal - price);
-		var label = bundle.label || 'bundle';
 
 		var bundleProgress = {
 			pct: Math.min((have / qty) * 100, 100),
@@ -142,30 +141,57 @@
 
 	function pickBestNudge(state) {
 		var offers = getOffers();
-		if (!offers) {
-			return null;
-		}
-		var candidates = [];
+		if (!offers) return null;
 
-		var slabResult = evaluateSlabs(state.cartTotal, offers.slabs || []);
-		if (slabResult) {
-			candidates.push(slabResult);
-		}
-
+		var cartTotal = state.cartTotal;
+		var categoryCounts = state.categoryCounts || {};
 		var bundles = Array.isArray(offers.bundles) ? offers.bundles : [];
-		for (var i = 0; i < bundles.length; i++) {
-			var br = evaluateBundle(bundles[i], state.categoryCounts, state);
-			if (br) {
-				candidates.push(br);
+		var slabs = offers.slabs || [];
+
+		// Rule 1 — Empty cart, show nothing
+		if (cartTotal <= 0) return null;
+
+		// Check hotpick qty in cart
+		var hotpickBundle = bundles.length > 0 ? bundles[0] : null;
+		var hotpickQty = hotpickBundle ?
+			(categoryCounts[hotpickBundle.category] || 0) : 0;
+
+		// Check if cart has ANY non-hotpick items
+		var hotpickSubtotal = (state.categorySubtotals &&
+			state.categorySubtotals[hotpickBundle.category])
+			? state.categorySubtotals[hotpickBundle.category] : 0;
+
+		// Add tax back to hotpickSubtotal for fair comparison
+		// cartTotal is inc-tax, categorySubtotals is ex-tax
+		// Use ratio: if hotpickSubtotal covers full cartTotal ex-tax, no non-bundle items
+		var cartSubtotal = 0;
+		for (var s in state.categorySubtotals) {
+			if (state.categorySubtotals[s] > cartSubtotal) {
+				cartSubtotal = state.categorySubtotals[s];
 			}
 		}
+		var hasNonBundleItems = (cartSubtotal - hotpickSubtotal) > 1;
 
-		if (candidates.length === 0) {
-			return null;
+		// Rule 2 — Only hotpick items in cart
+		// Show bundle nudge only, ignore slab
+		if (hotpickQty > 0 && !hasNonBundleItems) {
+			return evaluateBundle(hotpickBundle, categoryCounts, state);
 		}
 
-		candidates.sort(function (a, b) { return b.saving - a.saving; });
-		return candidates[0];
+		// Rule 3 — Only non-hotpick items in cart
+		// Show slab nudge only, ignore bundle
+		if (hotpickQty === 0 && hasNonBundleItems) {
+			return evaluateSlabs(cartTotal, slabs);
+		}
+
+		// Rule 4 — Mixed cart
+		// Only show bundle if EXACTLY bundle qty hotpicks are in cart
+		// Otherwise show slab only
+		if (hotpickQty >= hotpickBundle.qty) {
+			return evaluateBundle(hotpickBundle, categoryCounts, state);
+		} else {
+			return evaluateSlabs(cartTotal, slabs);
+		}
 	}
 
 	function removeExisting() {
@@ -269,6 +295,7 @@
 				offers.cartTotal = Number(data.cartTotal) || 0;
 				offers.categoryCounts = data.counts || {};
 				offers.categorySubtotals = data.categorySubtotals || {};
+				offers.bundleCategorySlugs = data.bundleCategorySlugs || [];
 			}
 			renderFromCurrentOffers();
 		}).catch(function () {
