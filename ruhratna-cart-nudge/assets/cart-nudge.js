@@ -45,11 +45,19 @@
 			var first = sorted[0];
 			var diff = first.min - cartTotal;
 			var potentialSaving = first.min * (first.percent / 100);
+
+			// Build subMessage from up to 2 upcoming slabs above the first.
+			var upcoming = [];
+			for (var k = 1; k < sorted.length && upcoming.length < 2; k++) {
+				upcoming.push(formatINR(sorted[k].min) + ' to save ' + sorted[k].percent + '%');
+			}
+			var firstSubMessage = upcoming.length > 0 ? ('Shop for ' + upcoming.join(', ')) : null;
+
 			return {
 				saving: potentialSaving,
 				unlocked: false,
-				message: 'You\'re ' + formatINR(diff) + ' away from ' + first.percent + '% off your entire order! 🎉',
-				subMessage: null,
+				message: 'Add ' + formatINR(diff) + ' more to unlock Flat ' + first.percent + '% off',
+				subMessage: firstSubMessage,
 				progress: {
 					pct: Math.min((cartTotal / first.min) * 100, 100),
 					label: formatINR(cartTotal) + '/' + formatINR(first.min)
@@ -66,7 +74,7 @@
 			return {
 				saving: potentialNextSaving,
 				unlocked: true,
-				message: '🎉 ' + current.percent + '% off will be applied at checkout!',
+				message: 'Flat ' + current.percent + '% off is Unlocked!',
 				subMessage: 'Add ' + formatINR(diffNext) + ' more to upgrade to ' + next.percent + '% off',
 				progress: {
 					pct: Math.min(((cartTotal - current.min) / (next.min - current.min)) * 100, 100),
@@ -81,7 +89,7 @@
 			saving: maxSaving,
 			unlocked: true,
 			maxed: true,
-			message: '🎉 Best deal — ' + current.percent + '% off will be applied at checkout',
+			message: 'Flat ' + current.percent + '% off is Unlocked!',
 			subMessage: null,
 			progress: {
 				pct: 100,
@@ -119,22 +127,32 @@
 			label: have + '/' + qty
 		};
 
-		if (have >= qty) {
-			return {
-				saving: saving,
-				unlocked: true,
-				message: '🎉 Any ' + qty + ' pieces @ ' + formatINR(price) + ' will be applied at checkout',
-				subMessage: null,
-				progress: bundleProgress
-			};
+		var unlocked = have >= qty;
+
+		// Resolve message + subMessage from bundle.steps when configured;
+		// otherwise fall back to the original hardcoded strings exactly.
+		var stepIndex = unlocked ? (qty - 1) : (have - 1);
+		var step = (bundle.steps && bundle.steps[stepIndex]) ? bundle.steps[stepIndex] : null;
+		var message;
+		var subMessage;
+
+		if (step && typeof step.primary === 'string' && step.primary !== '') {
+			message = step.primary;
+			subMessage = (typeof step.secondary === 'string' && step.secondary !== '') ? step.secondary : null;
+		} else if (unlocked) {
+			message = '🎉 Any ' + qty + ' pieces @ ' + formatINR(price) + ' will be applied at checkout';
+			subMessage = null;
+		} else {
+			var need = qty - have;
+			message = 'Almost there! Add ' + need + ' more piece' + (need === 1 ? '' : 's') + ' to unlock any ' + qty + ' @ ' + formatINR(price) + ' 🛍️';
+			subMessage = null;
 		}
 
-		var need = qty - have;
 		return {
 			saving: saving,
-			unlocked: false,
-			message: 'Almost there! Add ' + need + ' more piece' + (need === 1 ? '' : 's') + ' to unlock any ' + qty + ' @ ' + formatINR(price) + ' 🛍️',
-			subMessage: null,
+			unlocked: unlocked,
+			message: message,
+			subMessage: subMessage,
 			progress: bundleProgress
 		};
 	}
@@ -145,53 +163,91 @@
 
 		var cartTotal = state.cartTotal;
 		var categoryCounts = state.categoryCounts || {};
+		var categorySubtotals = state.categorySubtotals || {};
 		var bundles = Array.isArray(offers.bundles) ? offers.bundles : [];
 		var slabs = offers.slabs || [];
 
-		// Rule 1 — Empty cart, show nothing
+		// Rule 1 — Empty cart, show nothing.
 		if (cartTotal <= 0) return null;
 
-		// Check hotpick qty in cart
-		var hotpickBundle = bundles.length > 0 ? bundles[0] : null;
-		var hotpickQty = hotpickBundle ?
-			(categoryCounts[hotpickBundle.category] || 0) : 0;
-
-		// Check if cart has ANY non-hotpick items
-		var hotpickSubtotal = (state.categorySubtotals &&
-			state.categorySubtotals[hotpickBundle.category])
-			? state.categorySubtotals[hotpickBundle.category] : 0;
-
-		// Add tax back to hotpickSubtotal for fair comparison
-		// cartTotal is inc-tax, categorySubtotals is ex-tax
-		// Use ratio: if hotpickSubtotal covers full cartTotal ex-tax, no non-bundle items
-		var cartSubtotal = 0;
-		for (var s in state.categorySubtotals) {
-			if (state.categorySubtotals[s] > cartSubtotal) {
-				cartSubtotal = state.categorySubtotals[s];
+		// Walk every bundle. A bundle is a "candidate" once the cart has at
+		// least 1 item from its category; "completable" once it has enough
+		// items to unlock the deal.
+		var bundleCandidates = [];
+		var completableBundles = [];
+		for (var i = 0; i < bundles.length; i++) {
+			var bundle = bundles[i];
+			if (!bundle || !bundle.category) continue;
+			var haveQty = categoryCounts[bundle.category] || 0;
+			if (haveQty < 1) continue;
+			bundleCandidates.push(bundle);
+			var bundleQty = Number(bundle.qty) || 0;
+			if (bundleQty > 0 && haveQty >= bundleQty) {
+				completableBundles.push(bundle);
 			}
 		}
-		var hasNonBundleItems = (cartSubtotal - hotpickSubtotal) > 1;
 
-		// Rule 2 — Only hotpick items in cart
-		// Show bundle nudge only, ignore slab
-		if (hotpickQty > 0 && !hasNonBundleItems) {
-			return evaluateBundle(hotpickBundle, categoryCounts, state);
-		}
-
-		// Rule 3 — Only non-hotpick items in cart
-		// Show slab nudge only, ignore bundle
-		if (hotpickQty === 0 && hasNonBundleItems) {
+		// No bundle candidates → slab only.
+		if (bundleCandidates.length === 0) {
 			return evaluateSlabs(cartTotal, slabs);
 		}
 
-		// Rule 4 — Mixed cart
-		// Only show bundle if EXACTLY bundle qty hotpicks are in cart
-		// Otherwise show slab only
-		if (hotpickQty >= hotpickBundle.qty) {
-			return evaluateBundle(hotpickBundle, categoryCounts, state);
-		} else {
+		// Pick the bundle with the highest projected saving from evaluateBundle().
+		var bestByEvaluatedSaving = function (list) {
+			var bestNudge = null;
+			var bestSaving = -Infinity;
+			for (var j = 0; j < list.length; j++) {
+				var nudge = evaluateBundle(list[j], categoryCounts, state);
+				if (!nudge) continue;
+				var s = Number(nudge.saving) || 0;
+				if (s > bestSaving) {
+					bestSaving = s;
+					bestNudge = nudge;
+				}
+			}
+			return bestNudge;
+		};
+
+		// Any completable bundle wins, regardless of mixed/pure cart.
+		if (completableBundles.length > 0) {
+			var bestCompletable = bestByEvaluatedSaving(completableBundles);
+			if (bestCompletable) return bestCompletable;
+			// Fall through if every evaluateBundle() returned null (shouldn't happen).
+		}
+
+		// Candidates exist but none completable. Generalised hasNonBundleItems:
+		// cartSubtotal = max of categorySubtotals (see CLAUDE.md §3 on the
+		// multi-category WC product issue); bundle spend = SUM of subtotals
+		// across every bundle's category. Sum assumes bundle categories are
+		// disjoint (one product belongs to at most one bundle category) —
+		// holds for the current taxonomy. If two bundles ever target
+		// overlapping categories this would over-count and incorrectly
+		// suppress the slab in mixed carts.
+		var cartSubtotal = 0;
+		for (var k in categorySubtotals) {
+			if (categorySubtotals[k] > cartSubtotal) {
+				cartSubtotal = categorySubtotals[k];
+			}
+		}
+		var bundleSubtotalsSum = 0;
+		for (var b = 0; b < bundles.length; b++) {
+			var bcat = bundles[b] && bundles[b].category;
+			if (bcat && categorySubtotals[bcat]) {
+				bundleSubtotalsSum += categorySubtotals[bcat];
+			}
+		}
+		var hasNonBundleItems = (cartSubtotal - bundleSubtotalsSum) > 1;
+
+		if (!hasNonBundleItems) {
+			// Pure-bundle cart, no completable bundle yet → push the most
+			// valuable in-progress bundle.
+			var bestInProgress = bestByEvaluatedSaving(bundleCandidates);
+			if (bestInProgress) return bestInProgress;
 			return evaluateSlabs(cartTotal, slabs);
 		}
+
+		// Mixed cart with no completable bundle → slab.
+		return evaluateSlabs(cartTotal, slabs);
 	}
 
 	function removeExisting() {

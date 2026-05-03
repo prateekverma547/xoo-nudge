@@ -25,10 +25,14 @@ Reference for future Claude Code sessions on this project.
 
 ```
 ruhratna-cart-nudge/
-├── ruhratna-cart-nudge.php   # Main plugin: hooks, snapshot, AJAX, inline-asset emission
+├── ruhratna-cart-nudge.php                         # Main plugin: hooks, snapshot, AJAX, inline-asset emission
+├── includes/
+│   └── class-ruhratna-cart-nudge-admin.php         # Admin class (menu, asset enqueue, bundles + slabs pages, save handlers)
 └── assets/
-    ├── cart-nudge.js         # IIFE — picks best nudge, builds DOM, binds XOO events
-    └── cart-nudge.css        # Styles for the nudge bar (progress bar, message, submessage)
+    ├── cart-nudge.js                               # IIFE — picks best nudge, builds DOM, binds XOO events
+    ├── cart-nudge.css                              # Styles for the nudge bar (progress bar, message, submessage)
+    ├── admin.js                                    # Admin-only jQuery (dynamic step rows, add/delete bundle, add/delete slab)
+    └── admin.css                                   # Admin-only styles
 ```
 
 ### `ruhratna-cart-nudge.php`
@@ -40,7 +44,9 @@ ruhratna-cart-nudge/
   3. `<script id="ruhratna-cart-nudge">...inline JS...</script>` — file contents read directly from `assets/cart-nudge.js`.
 - **Why inline, not `wp_enqueue_*`?** FlyingPress defers/queues enqueued assets, which broke the timing on `xoo_wsc_cart_opened`. Inline output at footer priority 99 lands after WooCommerce/XOO scripts and isn't touched by FlyingPress's optimizer. This is intentional — see §6.
 - `get_cart_snapshot()` reads `WC()->cart` once and returns an associative array with all the data the JS needs. It iterates `$cart->get_cart()`, sums `quantity` per product category slug, and sums `line_total` per category slug.
-- `get_slabs()` and `get_bundles()` are private static functions that hold the offer config. **Edit these to change offers** (see §7).
+- `get_slabs()` and `get_bundles()` now read from `get_option( 'ruhratna_nudge_slabs', $defaults )` and `get_option( 'ruhratna_nudge_bundles', $defaults )` respectively. The hardcoded arrays inside each method are **defaults / fallbacks** used only when the WP option doesn't exist yet — the day-to-day source of truth is the database, configured via the admin UI (see §7).
+- Defines a `RUHRATNA_NUDGE_PLUGIN_FILE` constant near the top so other modules (notably the admin class) can resolve plugin asset URLs without fragile `dirname()` chains.
+- Loads the admin class inside an `if ( is_admin() )` gate at the bottom of the file. Nothing admin-related is required or instantiated on the frontend.
 
 ### `cart-nudge.js`
 
@@ -53,6 +59,20 @@ ruhratna-cart-nudge/
 ### `cart-nudge.css`
 
 - Scoped under `.rn-nudge` and friends. No global selectors.
+
+### `includes/class-ruhratna-cart-nudge-admin.php`
+
+- Loaded only when `is_admin()` is true (gated in the main plugin file). Nothing here ever runs on the frontend.
+- Registers the **XOO Nudge** top-level menu (`dashicons-tag`) with two submenus: **Bundles** and **Slabs**. Both pages require the `manage_options` capability.
+- Pages render their own forms (POST to the same URL); save handlers run inline at the top of each page render so the redisplay reflects the just-saved state.
+- Save flow: nonce check (`ruhratna_save_bundles` / `ruhratna_save_slabs`) → capability check → sanitization (`sanitize_title` / `sanitize_text_field` / `(int)` / `(float)` with `0..100` clamp on slab percent) → `update_option()` → success notice via `add_settings_error('ruhratna_nudge', …, 'updated')`.
+- Holds a **duplicated copy** of the slab and bundle defaults inside `default_slabs()` / `default_bundles()`. These mirror the arrays in `Ruhratna_Cart_Nudge::get_slabs()` / `::get_bundles()` and are used to pre-populate the admin form on a first-time visit (when the WP option doesn't exist yet) so a user clicking "Save" without edits doesn't accidentally blank out the live offer config. **Keep these in sync with the main plugin file.**
+- Asset enqueue is gated on `$_GET['page']` matching one of our two slugs, so admin assets never load on other admin screens.
+
+### `assets/admin.css` and `assets/admin.js`
+
+- Loaded only on the XOO Nudge admin pages via `wp_enqueue_*`. Standard WP admin styling — no external CSS frameworks.
+- `admin.js` (jQuery) handles: dynamic step-row sync when bundle qty changes (adds/removes rows, relabels last row "Unlocked state"), add/delete bundle, add/delete slab. Indices for new rows are computed as `max(existing data-index) + 1` so they survive mid-list deletes.
 
 ### AJAX endpoint
 
@@ -77,26 +97,37 @@ Two offer types live side by side:
 
 ### `pickBestNudge()` decision rules
 
-Implemented in [cart-nudge.js](ruhratna-cart-nudge/assets/cart-nudge.js) in `pickBestNudge(state)`. In order:
+Implemented in [cart-nudge.js](ruhratna-cart-nudge/assets/cart-nudge.js) in `pickBestNudge(state)`. As of Session 4 the function **loops every bundle** in `offers.bundles` (no longer hardcoded to `bundles[0]`) and picks the best candidate by `evaluateBundle().saving`.
+
+For each bundle, two classifications:
+- **Candidate** — cart has at least 1 item from that bundle's category (`haveQty >= 1`).
+- **Completable** — cart has enough to unlock the deal (`haveQty >= bundle.qty`). All completable bundles are also candidates.
+
+Decision order:
 
 1. **Empty cart** (`cartTotal <= 0`) → return `null` (no nudge).
-2. **Only hotpick items in cart** (`hotpickQty > 0` and no non-bundle items) → bundle nudge only. Slabs are irrelevant because pure-hotpick carts are governed by the bundle deal.
-3. **Only non-hotpick items in cart** (`hotpickQty === 0` and there are non-bundle items) → slab nudge only.
-4. **Mixed cart, bundle completable** (`hotpickQty >= bundle.qty`, currently `>= 5`) → bundle nudge.
-5. **Mixed cart, bundle not completable** (`hotpickQty < bundle.qty`) → slab nudge. Don't pester the customer about adding more hotpicks if they're clearly not building a hotpick bundle.
+2. **No bundle candidates at all** → slab nudge only.
+3. **One or more completable bundles** → return the completable bundle with the **highest `evaluateBundle().saving`**, regardless of whether the cart is pure-bundle or mixed.
+4. **Candidates exist but none completable, pure-bundle cart** (no non-bundle items per the generalised `hasNonBundleItems` check below) → return the in-progress candidate with the **highest `evaluateBundle().saving`**. Don't pester with slabs in a cart that's clearly building a bundle.
+5. **Candidates exist but none completable, mixed cart** → slab nudge.
+
+This preserves the v1.3 behaviour for the single-bundle case (the original 5 rules collapse into the new 5 rules when `bundles.length === 1`) and adds correct behaviour when 2+ bundles are configured via the admin UI.
 
 ### `hasNonBundleItems` detection
 
-WooCommerce products often have multiple categories assigned (e.g. a hotpick product can also be in `fast-fashion`, `under-1499`, etc.), so a naive "any category slug not in `bundleCategorySlugs`" loop **double-counts** and misclassifies pure-hotpick carts as mixed.
+WooCommerce products often have multiple categories assigned (e.g. a hotpick product can also be in `fast-fashion`, `under-1499`, etc.), so a naive "any category slug not in `bundleCategorySlugs`" loop **double-counts** and misclassifies pure-bundle carts as mixed.
 
-The current logic uses **subtotal comparison**:
+The current logic uses **subtotal comparison**, generalised across all bundles:
 
 ```js
 var cartSubtotal = max(state.categorySubtotals[*]);
-var hasNonBundleItems = (cartSubtotal - hotpickSubtotal) > 1;
+var bundleSubtotalsSum = sum(state.categorySubtotals[bundle.category] for bundle in offers.bundles);
+var hasNonBundleItems = (cartSubtotal - bundleSubtotalsSum) > 1;
 ```
 
-Why `max`: when a product belongs to multiple categories, its `line_total` is added to each category's subtotal in `get_cart_snapshot()`. The category that captures the full cart spend (typically the broadest one, like `fast-fashion`) ends up equal to the true cart subtotal. Taking the max approximates the true ex-tax cart subtotal without us having to dedupe per-product on the server.
+Why `max` for `cartSubtotal`: when a product belongs to multiple categories, its `line_total` is added to each category's subtotal in `get_cart_snapshot()`. The category that captures the full cart spend (typically the broadest one, like `fast-fashion`) ends up equal to the true cart subtotal. Taking the max approximates the true ex-tax cart subtotal without us having to dedupe per-product on the server.
+
+Why `sum` for the bundle side: each bundle's category subtotal sums the line totals of products in that category. Summing across all bundle categories assumes **bundle categories are disjoint at the product level** — i.e. no single product is tagged in two distinct bundle categories. This holds for the current taxonomy (one bundle, one category) and any future bundles that target distinct WooCommerce categories. If two bundles ever overlap (e.g. a "hotpicks" product that is also explicitly in a "buy-2-at-999" category), the sum will over-count and `hasNonBundleItems` will incorrectly return false in mixed carts, suppressing the slab nudge. See §6.
 
 The `> 1` slack absorbs floating-point rounding. Anything above ₹1 difference is treated as real non-bundle spend.
 
@@ -165,7 +196,8 @@ This means `cartTotal !== sum(categorySubtotals)`. The slab logic uses `cartTota
   </div>
   ```
 - **Inline progress row:** flex layout `[bar ████░░░] label`. Bar is `flex: 1`, label `flex-shrink: 0`.
-- **Two-line message:** primary `13px/600` (700 when unlocked, in dark green); optional `subMessage` is `12px/400 grey`. Only the slab "next slab unlocked" case currently emits a submessage.
+- **Two-line message:** primary `13px/600` (700 when unlocked, in dark green); optional `subMessage` is `12px/400 grey`. Several cases emit a submessage today: the slab "below first slab" case (lists upcoming slabs), the slab "next slab unlocked" case (upgrade prompt), and any bundle whose configured `bundle.steps[stepIndex].secondary` is non-empty.
+- **Bundle copy is admin-driven.** `evaluateBundle()` reads `message` from `bundle.steps[stepIndex].primary` and `subMessage` from `bundle.steps[stepIndex].secondary`, where `stepIndex = unlocked ? (qty - 1) : (have - 1)`. If `bundle.steps` is missing, the indexed entry doesn't exist, or `step.primary` is empty, it falls back to the original hardcoded "Almost there!… 🛍️" / "🎉 Any N pieces @ …" strings. Step rows are configured per bundle in WP Admin → XOO Nudge → Bundles (one row per qty value, last row = unlocked state).
 - **State colors:**
   - In-progress (`.rn-nudge--progress`): amber bar `#F0C060`, dark amber message `#7A4F00`.
   - Unlocked (`.rn-nudge--unlocked`): green bar `#68D391`, dark green message `#1A4731`.
@@ -189,55 +221,38 @@ This means `cartTotal !== sum(categorySubtotals)`. The slab logic uses `cartTota
 - **No polling, no MutationObserver.** Performance is intentionally minimal — the plugin only does work in response to XOO events.
 - **`pickBestNudge()` hardcodes `bundles[0]` as the hotpick bundle.** If a second bundle is added to `get_bundles()`, `pickBestNudge()` must be rewritten to loop all bundles.
 - **JS is deliberately ES5 style** (`var`, `function(){}`, no arrow functions, no template strings). Keep it ES5 — XOO and WC use older jQuery footprint and Indian mobile browsers need broad compatibility.
+- **Multi-bundle category overlap.** `pickBestNudge()` computes `hasNonBundleItems` by summing `categorySubtotals[bundle.category]` across every bundle. This assumes bundle categories are **disjoint at the product level** — i.e. no single product is tagged in two distinct bundle categories. If two bundles ever target overlapping product categories, the sum will over-count and `hasNonBundleItems` will incorrectly return `false` in mixed carts, which suppresses the slab nudge when it should appear. If you add a second bundle with overlapping products, revisit the sum-vs-max trade-off in `pickBestNudge()`.
+- **Nudge missing on fresh-page navigation.** When a user navigates to a new page and opens the side cart **without modifying it**, the nudge sometimes does not appear. `xoo_wsc_cart_opened` fires before our JS has finished binding on a fresh page load, so the initial render is missed. Workaround today: any cart update (qty change, add/remove) re-renders correctly. To be fixed in a future session — likely options: bind earlier, listen on `DOMContentLoaded` and check if the cart is already open, or have `bind()` fire `renderFromCurrentOffers()` once whenever the cart drawer is currently visible.
 
 ---
 
 ## 7. How to update offers
 
-Both edits are PHP-only. No JS changes needed.
+**Primary path: WP Admin → XOO Nudge.** The two submenus (**Bundles** and **Slabs**) write directly to the `ruhratna_nudge_bundles` and `ruhratna_nudge_slabs` options, which `Ruhratna_Cart_Nudge::get_bundles()` / `::get_slabs()` read on every request. No PHP edits, no FTP upload, no version bump needed for an offer-config change.
 
-### Add / change a slab
+### Add / change a slab (recommended)
 
-Edit `get_slabs()` in `ruhratna-cart-nudge.php`:
+WP Admin → XOO Nudge → Slabs. Click **+ Add slab**, fill in min cart value (₹) and discount %, **Save slabs**. Delete unwanted slabs with the per-row delete link. Slabs are sorted ascending by `min` server-side on save.
 
-```php
-private static function get_slabs() {
-    return array(
-        array( 'min' => 2000, 'percent' => 10 ),
-        array( 'min' => 3000, 'percent' => 15 ),
-        array( 'min' => 5000, 'percent' => 20 ),
-        // add another tier here
-    );
-}
-```
+### Add / change a bundle (recommended)
 
-Slabs are sorted by `min` at runtime, so the order in this array doesn't matter, but keep it ascending for readability.
+WP Admin → XOO Nudge → Bundles. Click **+ Add bundle**, fill in category slug (the WooCommerce `product_cat` slug, e.g. `hotpicks`), display label, bundle quantity, and flat price. The **step messages** table grows/shrinks as you change the qty field — fill in the primary and secondary message for each step (one row per qty value, the last row is the unlocked state shown when the customer reaches `bundle.qty` items). **Save bundles**.
 
-### Add / change a bundle
+The frontend's `pickBestNudge` now loops every configured bundle (Session 4), so adding a second or third bundle Just Works — no JS change needed.
 
-Edit `get_bundles()` in `ruhratna-cart-nudge.php`:
+### PHP fallback defaults (reference only)
 
-```php
-private static function get_bundles() {
-    return array(
-        array(
-            'category' => 'hotpicks',  // WooCommerce product_cat slug
-            'label'    => 'Hot Pick',  // currently unused in copy; kept for future
-            'qty'      => 5,
-            'price'    => 1999,
-        ),
-    );
-}
-```
+`get_slabs()` and `get_bundles()` in [ruhratna-cart-nudge.php](ruhratna-cart-nudge/ruhratna-cart-nudge.php) hold a hardcoded array as the second argument to `get_option()`. These defaults are returned **only when the WP option doesn't exist** (e.g. on a fresh install before any admin save). Once an admin saves either page, the DB option takes over and the PHP defaults are never read again.
 
-The plugin's `pickBestNudge` rules currently assume **one bundle** (uses `bundles[0]` as the hotpick bundle). If a second bundle is added, `pickBestNudge` needs to be revisited — the four-rule decision tree is hardcoded around a single hotpick bundle.
+The admin class also keeps a duplicated copy of these defaults in `Ruhratna_Cart_Nudge_Admin::default_slabs()` / `::default_bundles()` to pre-populate the form on a first-time visit. **If you change the PHP defaults, also update the admin-class duplicates** — the comment in [class-ruhratna-cart-nudge-admin.php](ruhratna-cart-nudge/includes/class-ruhratna-cart-nudge-admin.php) flags this.
 
 ### Don't forget
 
-- **Bump the version** in two places when shipping changes:
+- **Bump the version** in two places when shipping a *code* change (see §9 for what counts):
   - `Version: X.Y.Z` in the file header docblock.
   - `const VERSION = 'X.Y.Z'` on the class.
 - These are used as cache-busters by anything that checks plugin version (and by us in commit messages).
+- **Pure offer-config changes via the admin UI do NOT need a version bump** — they're database edits, not code.
 
 ---
 
@@ -266,6 +281,10 @@ If the nudge doesn't appear:
   - `v1.0.0 → v1.0.1` for fixes (typo, copy tweak, bug fix that doesn't change behavior contract).
 - Commit messages follow the format already used on `master`: a one-line title `Ruhratna Cart Nudge vX.Y` followed by a blank line and a short body explaining what changed and why.
 
+### Version log
+
+- **v1.3.0 → v1.4.0** — Added admin UI for bundles and slabs, DB-backed config via WP options, bundle step messages, multi-bundle support in `pickBestNudge`.
+
 ---
 
 ## 10. Testing checklist
@@ -281,3 +300,13 @@ If the nudge doesn't appear:
   6. **Mixed cart, bundle completable** — e.g. 5 hotpicks + 1 non-hotpick. Expect: bundle nudge.
   7. **Max slab** — push cart subtotal over the highest slab threshold. Expect: "Best deal — X% off…" with a full progress bar.
 - After each change, also check the browser console for JS errors and confirm `xoo_wsc_cart_updated` triggers a re-render (qty change in the side cart).
+
+### Multi-bundle test cases (regression suite for Session 4)
+
+Once a second bundle is configured (suggested test bundle: category `buy-two-at-999`, qty `2`, flat price `₹999`, with two step rows), walk through:
+
+1. **Bundle #2 in progress** — add 1 item from the `buy-two-at-999` category, nothing else. Expect: bundle #2's Step 1 message ("…add 1 more…").
+2. **Bundle #2 unlocked** — add 2 items from `buy-two-at-999`. Expect: bundle #2's unlocked-state message and a full progress bar.
+3. **Bundle #2 mixed with non-bundle items** — 1 `buy-two-at-999` item + 1 non-bundle category item. Expect: slab nudge (bundle #2 is a candidate but not completable, mixed cart → slab per §3 rule 5).
+4. **Both bundles completable simultaneously** — 5 hotpicks + 2 `buy-two-at-999`. Expect: whichever bundle has the higher `evaluateBundle().saving` wins (typically hotpicks given its larger projected normal price; verify the message in the side cart).
+5. **One bundle completable, one in-progress** — 5 hotpicks + 1 `buy-two-at-999`. Expect: hotpicks unlocked message (rule 3 — completable bundles take priority over in-progress ones, even mixed).

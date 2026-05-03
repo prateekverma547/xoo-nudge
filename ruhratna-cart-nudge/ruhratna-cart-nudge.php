@@ -3,7 +3,7 @@
  * Plugin Name: Ruhratna Cart Nudge
  * Plugin URI:  https://ruhratna.com/
  * Description: Shows a single best-offer nudge above the checkout button inside the XOO side cart. Works with Shiprocket-applied discounts (never modifies cart totals).
- * Version:     1.3.0
+ * Version:     1.4.0
  * Author:      Ruhratna
  * License:     GPL-2.0-or-later
  * Text Domain: ruhratna-cart-nudge
@@ -15,35 +15,67 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! defined( 'RUHRATNA_NUDGE_PLUGIN_FILE' ) ) {
+	define( 'RUHRATNA_NUDGE_PLUGIN_FILE', __FILE__ );
+}
+
 final class Ruhratna_Cart_Nudge {
 
-	const VERSION = '1.3.0';
+	const VERSION = '1.4.0';
 
 	/**
 	 * Slab discounts — cart subtotal threshold => percent off.
-	 * Edit this array to change slab thresholds/percents.
+	 * Stored in the `ruhratna_nudge_slabs` option; the array below is the default
+	 * fallback used when the option doesn't exist yet.
 	 */
 	private static function get_slabs() {
-		return array(
+		$defaults = array(
 			array( 'min' => 2000, 'percent' => 10 ),
 			array( 'min' => 3000, 'percent' => 15 ),
 			array( 'min' => 5000, 'percent' => 20 ),
 		);
+		return get_option( 'ruhratna_nudge_slabs', $defaults );
 	}
 
 	/**
 	 * Bundle offers — category slug based.
-	 * Edit this array to change bundle rules.
+	 * Stored in the `ruhratna_nudge_bundles` option; the array below is the default
+	 * fallback used when the option doesn't exist yet. Each bundle carries an
+	 * ordered `steps` array (one entry per quantity from 1 to bundle.qty); the
+	 * final entry represents the unlocked state.
 	 */
 	private static function get_bundles() {
-		return array(
+		$defaults = array(
 			array(
-				'category'     => 'hotpicks',
-				'label'        => 'Hot Pick',
-				'qty'          => 5,
-				'price'        => 1999,
+				'category' => 'hotpicks',
+				'label'    => 'Hot Pick',
+				'qty'      => 5,
+				'price'    => 1999,
+				'steps'    => array(
+					array(
+						'primary'   => 'Add 4 more Hotpicks to unlock ₹1,999 deal',
+						'secondary' => 'Get any 5 Hotpicks for Flat ₹1,999',
+					),
+					array(
+						'primary'   => 'Almost there - add 3 more Hotpicks!',
+						'secondary' => 'Get any 5 Hotpicks for Flat ₹1,999',
+					),
+					array(
+						'primary'   => 'Almost there - add 2 more Hotpicks!',
+						'secondary' => 'Get any 5 Hotpicks for Flat ₹1,999',
+					),
+					array(
+						'primary'   => 'Almost there - add 1 more Hotpick!',
+						'secondary' => 'Get any 5 Hotpicks for Flat ₹1,999',
+					),
+					array(
+						'primary'   => 'Your Hotpick bundle is unlocked!',
+						'secondary' => '5 Hotpicks for Flat ₹1,999 - discount will be applied at checkout',
+					),
+				),
 			),
 		);
+		return get_option( 'ruhratna_nudge_bundles', $defaults );
 	}
 
 	public static function init() {
@@ -180,3 +212,9 @@ final class Ruhratna_Cart_Nudge {
 }
 
 Ruhratna_Cart_Nudge::init();
+
+// Admin UI loads only in wp-admin. Nothing here runs on the frontend.
+if ( is_admin() ) {
+	require_once plugin_dir_path( __FILE__ ) . 'includes/class-ruhratna-cart-nudge-admin.php';
+	Ruhratna_Cart_Nudge_Admin::init();
+}
