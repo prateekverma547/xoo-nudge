@@ -1,17 +1,57 @@
 .rn-nudge {
-	margin: 0;
-	padding: 12px 16px 10px;
+	margin: 0px 0px 0px;
+	padding: 12px;
 	box-sizing: border-box;
-	border-bottom: 1px solid #eee;
 	background: #fff;
 	opacity: 0;
 	transform: translateY(-4px);
 	transition: opacity 220ms ease, transform 220ms ease;
 }
 
+.rn-nudge--progress {
+	background: #FFF0CC;
+	border: 1.5px solid #E8A020;
+}
+
+.rn-nudge--unlocked {
+	background: #DCFCE7;
+	border: 1.5px solid #38A169;
+}
+
 .rn-nudge--visible {
 	opacity: 1;
 	transform: translateY(0);
+}
+
+.rn-dots-row {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.rn-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: transparent;
+}
+
+.rn-nudge--progress .rn-dot {
+	border: 2px solid #E8A020;
+	background: transparent;
+}
+
+.rn-nudge--progress .rn-dot--filled {
+	background: #E8A020;
+}
+
+.rn-nudge--unlocked .rn-dot {
+	border: 2px solid #38A169;
+	background: transparent;
+}
+
+.rn-nudge--unlocked .rn-dot--filled {
+	background: #38A169;
 }
 
 .rn-progress-row {
@@ -24,32 +64,49 @@
 .rn-progress-bar-wrap {
 	flex: 1;
 	height: 5px;
-	background: #F0F0F0;
 	border-radius: 999px;
 	overflow: hidden;
+}
+
+.rn-nudge--progress .rn-progress-bar-wrap {
+	background: #F5D99A;
+}
+
+.rn-nudge--unlocked .rn-progress-bar-wrap {
+	background: #9AE6B4;
 }
 
 .rn-progress-bar-fill {
 	height: 100%;
 	border-radius: 999px;
 	transition: width 400ms ease;
-	background: #F0C060;
+}
+
+.rn-nudge--progress .rn-progress-bar-fill {
+	background: #E8A020;
 }
 
 .rn-nudge--unlocked .rn-progress-bar-fill {
-	background: #68D391;
+	background: #38A169;
 }
 
 .rn-progress-label {
-	font-size: 11px;
-	color: #999;
+	font-size: 13px;
 	font-weight: 500;
 	white-space: nowrap;
 	flex-shrink: 0;
 }
 
+.rn-nudge--progress .rn-progress-label {
+	color: #7A4F00;
+}
+
+.rn-nudge--unlocked .rn-progress-label {
+	color: #1A4731;
+}
+
 .rn-nudge-message {
-	font-size: 13px;
+	font-size: 15px;
 	line-height: 1.4;
 	color: #7A4F00;
 	font-weight: 600;
@@ -61,9 +118,21 @@
 }
 
 .rn-nudge-submessage {
-	font-size: 12px;
+	font-size: 13px;
 	line-height: 1.4;
 	color: #888;
 	font-weight: 400;
 	margin-top: 2px;
+}
+
+.xoo-wsc-footer-txt {
+	display: none !important;
+}
+
+#rn-reassurance {
+	font-size: 14px;
+	color: #888;
+	text-align: center;
+	margin: 12px 0 10px;
+	padding: 0;
 }

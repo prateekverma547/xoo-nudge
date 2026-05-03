@@ -2,7 +2,7 @@
 	'use strict';
 
 	var NUDGE_ID = 'rn-cart-nudge';
-	var ANCHOR_SELECTOR = '.xoo-wsc-products';
+	var ANCHOR_SELECTOR = '.xoo-wsc-ft-buttons-cont';
 
 	function getOffers() {
 		return window.RuhratnaOffers || null;
@@ -58,6 +58,8 @@
 				unlocked: false,
 				message: 'Add ' + formatINR(diff) + ' more to unlock Flat ' + first.percent + '% off',
 				subMessage: firstSubMessage,
+				totalSteps: 0,
+				progressLabel: formatINR(diff) + ' to go',
 				progress: {
 					pct: Math.min((cartTotal / first.min) * 100, 100),
 					label: formatINR(cartTotal) + '/' + formatINR(first.min)
@@ -76,6 +78,8 @@
 				unlocked: true,
 				message: 'Flat ' + current.percent + '% off is Unlocked!',
 				subMessage: 'Add ' + formatINR(diffNext) + ' more to upgrade to ' + next.percent + '% off',
+				totalSteps: 0,
+				progressLabel: current.percent + '% unlocked',
 				progress: {
 					pct: Math.min(((cartTotal - current.min) / (next.min - current.min)) * 100, 100),
 					label: formatINR(cartTotal) + '/' + formatINR(next.min)
@@ -90,7 +94,9 @@
 			unlocked: true,
 			maxed: true,
 			message: 'Flat ' + current.percent + '% off is Unlocked!',
-			subMessage: null,
+			subMessage: 'Discount applied automatically at checkout',
+			totalSteps: 0,
+			progressLabel: current.percent + '% unlocked — best deal',
 			progress: {
 				pct: 100,
 				label: formatINR(cartTotal)
@@ -153,6 +159,9 @@
 			unlocked: unlocked,
 			message: message,
 			subMessage: subMessage,
+			totalSteps: qty,
+			filledSteps: have,
+			progressLabel: unlocked ? 'Bundle unlocked' : (have + ' of ' + qty + ' added'),
 			progress: bundleProgress
 		};
 	}
@@ -255,6 +264,10 @@
 		if (existing && existing.parentNode) {
 			existing.parentNode.removeChild(existing);
 		}
+		var reassurance = document.getElementById('rn-reassurance');
+		if (reassurance && reassurance.parentNode) {
+			reassurance.parentNode.removeChild(reassurance);
+		}
 	}
 
 	function injectNudge(nudge) {
@@ -276,6 +289,21 @@
 		el.id = NUDGE_ID;
 		el.className = 'rn-nudge ' + (nudge.unlocked ? 'rn-nudge--unlocked' : 'rn-nudge--progress');
 
+		// Dots row — only render when the nudge declares discrete steps
+		// (totalSteps > 0). Slabs pass 0 to suppress dots; bundles pass qty.
+		var totalSteps = Math.max(0, Math.floor(Number(nudge.totalSteps) || 0));
+		if (totalSteps > 0) {
+			var filledCount = Math.max(0, Math.min(totalSteps, Math.floor(Number(nudge.filledSteps) || 0)));
+			var dotsRow = document.createElement('div');
+			dotsRow.className = 'rn-dots-row';
+			for (var d = 0; d < totalSteps; d++) {
+				var dot = document.createElement('span');
+				dot.className = 'rn-dot' + (d < filledCount ? ' rn-dot--filled' : '');
+				dotsRow.appendChild(dot);
+			}
+			el.appendChild(dotsRow);
+		}
+
 		var row = document.createElement('div');
 		row.className = 'rn-progress-row';
 
@@ -289,7 +317,7 @@
 
 		var label = document.createElement('span');
 		label.className = 'rn-progress-label';
-		label.textContent = progress.label || '';
+		label.textContent = nudge.progressLabel || '';
 		row.appendChild(label);
 
 		el.appendChild(row);
@@ -306,7 +334,18 @@
 			el.appendChild(sub);
 		}
 
+		// Insert nudge first, then reassurance — both via beforebegin against
+		// the same anchor so reassurance ends up between the nudge and the
+		// checkout button.
 		anchor.insertAdjacentElement('beforebegin', el);
+
+		var reassurance = document.createElement('p');
+		reassurance.id = 'rn-reassurance';
+		var offers = getOffers();
+		reassurance.textContent = (offers && typeof offers.reassuranceText === 'string' && offers.reassuranceText !== '')
+			? offers.reassuranceText
+			: 'Shipping & discounts applied at checkout';
+		anchor.insertAdjacentElement('beforebegin', reassurance);
 
 		requestAnimationFrame(function () {
 			requestAnimationFrame(function () {

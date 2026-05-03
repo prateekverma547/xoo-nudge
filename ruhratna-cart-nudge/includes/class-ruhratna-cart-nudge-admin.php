@@ -12,11 +12,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Ruhratna_Cart_Nudge_Admin {
 
-	const PARENT_SLUG  = 'ruhratna-nudge';
-	const SLABS_SLUG   = 'ruhratna-nudge-slabs';
-	const BUNDLES_OPT  = 'ruhratna_nudge_bundles';
-	const SLABS_OPT    = 'ruhratna_nudge_slabs';
-	const CAPABILITY   = 'manage_options';
+	const PARENT_SLUG     = 'ruhratna-nudge';
+	const SLABS_SLUG      = 'ruhratna-nudge-slabs';
+	const SETTINGS_SLUG   = 'ruhratna-nudge-settings';
+	const BUNDLES_OPT     = 'ruhratna_nudge_bundles';
+	const SLABS_OPT       = 'ruhratna_nudge_slabs';
+	const REASSURANCE_OPT = 'ruhratna_nudge_reassurance_text';
+	const CAPABILITY      = 'manage_options';
+
+	const REASSURANCE_DEFAULT = 'Shipping & discounts applied at checkout';
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'register_menu' ) );
@@ -108,6 +112,15 @@ final class Ruhratna_Cart_Nudge_Admin {
 			self::SLABS_SLUG,
 			array( __CLASS__, 'render_slabs_page' )
 		);
+
+		add_submenu_page(
+			self::PARENT_SLUG,
+			__( 'General Settings', 'ruhratna-cart-nudge' ),
+			__( 'General Settings', 'ruhratna-cart-nudge' ),
+			self::CAPABILITY,
+			self::SETTINGS_SLUG,
+			array( __CLASS__, 'render_settings_page' )
+		);
 	}
 
 	/* -------------------------------------------------------------------------
@@ -116,7 +129,7 @@ final class Ruhratna_Cart_Nudge_Admin {
 
 	public static function enqueue_assets() {
 		$page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
-		if ( ! in_array( $page, array( self::PARENT_SLUG, self::SLABS_SLUG ), true ) ) {
+		if ( ! in_array( $page, array( self::PARENT_SLUG, self::SLABS_SLUG, self::SETTINGS_SLUG ), true ) ) {
 			return;
 		}
 
@@ -521,6 +534,94 @@ final class Ruhratna_Cart_Nudge_Admin {
 			'ruhratna_nudge',
 			'slabs_saved',
 			__( 'Slabs saved.', 'ruhratna-cart-nudge' ),
+			'updated'
+		);
+	}
+
+	/* -------------------------------------------------------------------------
+	 *  General Settings page
+	 * ---------------------------------------------------------------------- */
+
+	public static function render_settings_page() {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
+			wp_die( esc_html__( 'You do not have permission to view this page.', 'ruhratna-cart-nudge' ) );
+		}
+
+		self::maybe_save_settings();
+
+		$reassurance = get_option( self::REASSURANCE_OPT, self::REASSURANCE_DEFAULT );
+		?>
+		<div class="wrap rn-admin">
+			<h1><?php esc_html_e( 'XOO Nudge — General Settings', 'ruhratna-cart-nudge' ); ?></h1>
+			<p class="description">
+				<?php esc_html_e( 'Plugin-wide settings that affect how the side-cart nudge is presented.', 'ruhratna-cart-nudge' ); ?>
+			</p>
+
+			<?php settings_errors( 'ruhratna_nudge' ); ?>
+
+			<form method="post" action="">
+				<?php wp_nonce_field( 'ruhratna_save_settings', 'ruhratna_save_settings_nonce' ); ?>
+
+				<table class="form-table" role="presentation">
+					<tbody>
+						<tr>
+							<th scope="row">
+								<label for="ruhratna_reassurance_text"><?php esc_html_e( 'Reassurance line', 'ruhratna-cart-nudge' ); ?></label>
+							</th>
+							<td>
+								<input
+									type="text"
+									id="ruhratna_reassurance_text"
+									name="ruhratna_reassurance_text"
+									class="regular-text"
+									value="<?php echo esc_attr( $reassurance ); ?>"
+									placeholder="<?php echo esc_attr( self::REASSURANCE_DEFAULT ); ?>"
+								>
+								<p class="description">
+									<?php esc_html_e( 'Small line shown directly above the checkout button inside the XOO side cart. Leave blank to use the default.', 'ruhratna-cart-nudge' ); ?>
+								</p>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<p class="submit">
+					<button type="submit" class="button button-primary">
+						<?php esc_html_e( 'Save settings', 'ruhratna-cart-nudge' ); ?>
+					</button>
+				</p>
+			</form>
+		</div>
+		<?php
+	}
+
+	private static function maybe_save_settings() {
+		if ( empty( $_POST['ruhratna_save_settings_nonce'] ) ) {
+			return;
+		}
+
+		$nonce = sanitize_text_field( wp_unslash( $_POST['ruhratna_save_settings_nonce'] ) );
+		if ( ! wp_verify_nonce( $nonce, 'ruhratna_save_settings' ) ) {
+			wp_die( esc_html__( 'Security check failed.', 'ruhratna-cart-nudge' ) );
+		}
+		if ( ! current_user_can( self::CAPABILITY ) ) {
+			wp_die( esc_html__( 'You do not have permission to save these settings.', 'ruhratna-cart-nudge' ) );
+		}
+
+		$raw = isset( $_POST['ruhratna_reassurance_text'] ) ? wp_unslash( $_POST['ruhratna_reassurance_text'] ) : '';
+		$clean = sanitize_text_field( $raw );
+
+		// Empty input → fall back to the default text on subsequent renders.
+		if ( '' === $clean ) {
+			$clean = self::REASSURANCE_DEFAULT;
+		}
+
+		update_option( self::REASSURANCE_OPT, $clean );
+
+		add_settings_error(
+			'ruhratna_nudge',
+			'settings_saved',
+			__( 'Settings saved.', 'ruhratna-cart-nudge' ),
 			'updated'
 		);
 	}
