@@ -3,6 +3,7 @@
 
 	var NUDGE_ID = 'rn-cart-nudge';
 	var ANCHOR_SELECTOR = '.xoo-wsc-ft-buttons-cont';
+	var lastRenderedCartTotal = null;
 
 	function getOffers() {
 		return window.RuhratnaOffers || null;
@@ -364,6 +365,10 @@
 			categoryCounts: offers.categoryCounts || {},
 			categorySubtotals: offers.categorySubtotals || {}
 		};
+		if (lastRenderedCartTotal !== null && lastRenderedCartTotal === state.cartTotal) {
+			return;
+		}
+		lastRenderedCartTotal = state.cartTotal;
 		var best = pickBestNudge(state);
 		injectNudge(best);
 	}
@@ -401,15 +406,23 @@
 	function bind() {
 		if (!window.jQuery) return;
 		var $ = window.jQuery;
-		$(document.body).on('xoo_wsc_cart_opened', function () {
-			renderFromCurrentOffers();
-		});
 		$(document.body).on('xoo_wsc_cart_updated', function () {
 			refreshFromServer();
 		});
-		if (document.querySelector(ANCHOR_SELECTOR)) {
-			renderFromCurrentOffers();
-		}
+
+		// Watch for cart drawer becoming visible
+		var wasOpen = false;
+		var observer = new MutationObserver(function (mutations) {
+			var isOpen = document.body.classList.contains('xoo-wsc-cart-active');
+			if (isOpen && !wasOpen) {
+				wasOpen = true;
+				refreshFromServer();
+			}
+			if (!isOpen) {
+				wasOpen = false;
+			}
+		});
+		observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 	}
 
 	window.addEventListener('load', bind, { once: true });

@@ -3,7 +3,7 @@
  * Plugin Name: Ruhratna Cart Nudge
  * Plugin URI:  https://ruhratna.com/
  * Description: Shows a single best-offer nudge above the checkout button inside the XOO side cart. Works with Shiprocket-applied discounts (never modifies cart totals).
- * Version:     1.6.0
+ * Version:     1.7.0
  * Author:      Ruhratna
  * License:     GPL-2.0-or-later
  * Text Domain: ruhratna-cart-nudge
@@ -21,7 +21,7 @@ if ( ! defined( 'RUHRATNA_NUDGE_PLUGIN_FILE' ) ) {
 
 final class Ruhratna_Cart_Nudge {
 
-	const VERSION = '1.6.0';
+	const VERSION = '1.7.0';
 
 	/**
 	 * Slab discounts — cart subtotal threshold => percent off.
